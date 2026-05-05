@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title></title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+
+<style>
+html,body{
+  margin:0;
+  width:100%;
+  height:100%;
+  background:#020402;
+  overflow:hidden;
+  font-family: monospace;
+}
+
+canvas{
+  display:block;
+  background:#031303;
+  outline:2px solid rgba(80,255,120,0.35);
+  box-shadow:
+    0 0 80px rgba(80,255,120,0.25),
+    inset 0 0 40px rgba(0,0,0,0.85);
+}
+
+.prompt{
+  position:fixed;
+  bottom:10px;
+  left:50%;
+  transform:translateX(-50%);
+  color:#7dff9c;
+  font-size:12px;
+  opacity:.8;
+  pointer-events:none;
+}
+</style>
+</head>
+
+<body>
+<canvas id="game" tabindex="0"></canvas>
+<div class="prompt">ARROWS TO MOVE • COLLECT LIGHT • AVOID DARK THOUGHTS</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+function resize(){
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener("resize", resize);
+resize();
+
+canvas.focus();
+canvas.addEventListener("click",()=>canvas.focus());
+
+const keys = {};
+canvas.addEventListener("keydown",e=>{
+  keys[e.key] = true;
+  e.preventDefault();
+});
+canvas.addEventListener("keyup",e=>{
+  keys[e.key] = false;
+});
+
+const tileSize = 40;
+
+const maze = [
+  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+  [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+  [1,0,1,1,1,0,1,1,1,1,0,1,1,1,1,0,1,1,0,1],
+  [1,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,0,1],
+  [1,0,1,0,1,1,1,1,0,1,1,1,1,1,0,1,0,1,0,1],
+  [1,0,0,0,1,0,0,1,0,0,0,0,0,1,0,1,0,0,0,1],
+  [1,1,1,0,1,0,1,1,1,1,0,1,0,1,0,1,1,1,0,1],
+  [1,0,0,0,0,0,0,0,0,1,0,1,0,0,0,0,0,1,0,1],
+  [1,0,1,1,1,1,1,1,0,1,0,1,1,1,1,1,0,1,0,1],
+  [1,0,1,0,0,0,0,1,0,0,0,0,0,0,0,1,0,0,0,1],
+  [1,0,1,0,1,1,0,1,1,1,1,1,1,1,0,1,0,1,0,1],
+  [1,0,0,0,1,0,0,0,0,0,0,0,0,1,0,0,0,1,0,1],
+  [1,1,1,0,1,0,1,1,1,1,1,1,0,1,1,1,0,1,0,1],
+  [1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,1],
+  [1,0,1,1,1,1,1,1,0,1,0,1,1,1,1,1,1,1,0,1],
+  [1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,1],
+  [1,0,1,0,1,1,1,1,1,1,1,1,1,1,1,1,0,1,0,1],
+  [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+  [1,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
+  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+];
+
+const mazeWidth = maze[0].length * tileSize;
+const mazeHeight = maze.length * tileSize;
+let offsetX = 0;
+let offsetY = 0;
+
+function updateOffsets(){
+  offsetX = (canvas.width - mazeWidth) / 2;
+  offsetY = (canvas.height - mazeHeight) / 2;
+}
+updateOffsets();
+window.addEventListener("resize", updateOffsets);
+
+const player = {
+  r: tileSize/2 - 4,
+  speed: 3,
+  alive: true
+};
+
+let score = 0;
+let deaths = 0;
+const MAX_DEATHS = 3;
+
+function spawnPlayer(){
+  player.x = offsetX + tileSize * 1.5;
+  player.y = offsetY + tileSize * 1.5;
+  player.alive = true;
+}
+
+let dots = [];
+function buildDots(){
+  dots=[];
+  for(let r=0;r<maze.length;r++){
+    for(let c=0;c<maze[r].length;c++){
+      if(maze[r][c]===0){
+        dots.push({
+          x:offsetX + c*tileSize + tileSize/2,
+          y:offsetY + r*tileSize + tileSize/2,
+          r:5,
+          eaten:false
+        });
+      }
+    }
+  }
+}
+
+
+const ghostTemplates = [
+  {x:18,y:1.5,speed:1.6},
+  {x:10,y:1.5,speed:1.8},
+  {x:1.5,y:9,speed:1.7},
+];
+
+let ghosts = [];
+
+function resetGhosts(){
+  ghosts = ghostTemplates.map(g=>({
+    x: offsetX + g.x * tileSize,
+    y: offsetY + g.y * tileSize,
+    r: 18,
+    speed: g.speed
+  }));
+}
+
+buildDots();
+spawnPlayer();
+resetGhosts();
+
+function drawGlow(x,y,r,a){
+  const g = ctx.createRadialGradient(x,y,0,x,y,r);
+  g.addColorStop(0,`rgba(120,255,170,${a})`);
+  g.addColorStop(1,"rgba(120,255,170,0)");
+  ctx.fillStyle=g;
+  ctx.beginPath();
+  ctx.arc(x,y,r,0,Math.PI*2);
+  ctx.fill();
+}
+
+function wall(x,y){
+  const c=Math.floor((x-offsetX)/tileSize);
+  const r=Math.floor((y-offsetY)/tileSize);
+  if(r<0||c<0||r>=maze.length||c>=maze[0].length) return true;
+  return maze[r][c]===1;
+}
+
+function update(){
+  if(!player.alive){
+    resetAfterDeath();
+  }
+
+  let nx=player.x, ny=player.y;
+  if(keys.ArrowLeft) nx-=player.speed;
+  if(keys.ArrowRight) nx+=player.speed;
+  if(keys.ArrowUp) ny-=player.speed;
+  if(keys.ArrowDown) ny+=player.speed;
+
+  if(!wall(nx,player.y)) player.x=nx;
+  if(!wall(player.x,ny)) player.y=ny;
+
+  dots.forEach(d=>{
+    if(!d.eaten && Math.hypot(d.x-player.x,d.y-player.y)<player.r+d.r){
+      d.eaten=true;
+      score+=10;
+    }
+  });
+
+  ghosts.forEach(g=>{
+    const a=Math.atan2(player.y-g.y,player.x-g.x);
+    g.x+=Math.cos(a)*g.speed;
+    g.y+=Math.sin(a)*g.speed;
+
+    if(Math.hypot(g.x-player.x,g.y-player.y)<player.r+g.r && player.alive){
+      player.alive=false;
+      deaths++;
+    }
+  });
+
+  draw();
+  requestAnimationFrame(update);
+}
+
+function resetAfterDeath(){
+  spawnPlayer();
+  resetGhosts();
+
+  if(deaths>=MAX_DEATHS){
+    score=0;
+    deaths=0;
+    buildDots();
+  } else {
+    score=Math.max(0,score-20);
+  }
+}
+
+function draw(){
+  ctx.fillStyle="#031303";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  for(let r=0;r<maze.length;r++){
+    for(let c=0;c<maze[r].length;c++){
+      if(maze[r][c]){
+        ctx.fillStyle="rgba(80,255,120,0.35)";
+        ctx.fillRect(offsetX+c*tileSize,offsetY+r*tileSize,tileSize,tileSize);
+      }
+    }
+  }
+
+  dots.forEach(d=>{
+    if(!d.eaten){
+      drawGlow(d.x,d.y,15,0.5);
+      ctx.fillStyle="#7dff9c";
+      ctx.beginPath();
+      ctx.arc(d.x,d.y,d.r,0,Math.PI*2);
+      ctx.fill();
+    }
+  });
+
+  drawGlow(player.x,player.y,player.r*2,0.5);
+  ctx.fillStyle="#7dff9c";
+  ctx.beginPath();
+  ctx.arc(player.x,player.y,player.r,0,Math.PI*2);
+  ctx.fill();
+
+  ghosts.forEach(g=>{
+    drawGlow(g.x,g.y,g.r*2,0.4);
+    ctx.fillStyle="rgba(255,80,80,0.7)";
+    ctx.beginPath();
+    ctx.arc(g.x,g.y,g.r,0,Math.PI*2);
+    ctx.fill();
+  });
+
+  ctx.fillStyle="#7dff9c";
+  ctx.font="14px monospace";
+  ctx.fillText(`SCORE: ${score}`,20,24);
+  ctx.fillText(`DEATHS: ${deaths}/${MAX_DEATHS}`,20,44);
+}
+
+update();
+</script>
+</body>
+</html>
